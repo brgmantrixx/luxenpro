@@ -4,17 +4,17 @@ import { useStore } from '../../hooks/useStore';
 import { DBOT_TABS } from '../../constants/bot-contents';
 import DerivDashboardFeatures from './dashboard';
 import DCircles from './d-circles';
+import FreeBots, { FREE_BOTS, type FreeBot } from './free-bots';
 import LuxenMarketScanner from './luxen-market-scanner';
 import './luxen-dashboard.scss';
 
 type Section = 'Dashboard' | 'Premium Bots' | 'Free Bots' | 'D-Circles' | 'Luxen Market Scanner' | 'Speed Lab' | 'Pro Hedge' | 'Risk Calculator' | 'Charts' | 'Manual Trading';
-const RobotArt = ({ tone, id }: { tone: string; id: string }) => <div className={`luxen-bot-art luxen-bot-art--${tone}`} aria-hidden='true'>
-    <div className='luxen-art-grid'/><div className='luxen-art-orbit'/><div className='luxen-art-orbit luxen-art-orbit--two'/>
-    <div className='luxen-robot'><div className='luxen-robot__antenna'/><div className='luxen-robot__head'><i/><i/></div><div className='luxen-robot__neck'/><div className='luxen-robot__body'><span>{id}</span></div><div className='luxen-robot__arm luxen-robot__arm--left'/><div className='luxen-robot__arm luxen-robot__arm--right'/></div>
-    <span className='luxen-art-data luxen-art-data--left'>0 2 4 6 8</span><span className='luxen-art-data luxen-art-data--right'>1 3 7 9</span><span className='luxen-art-caption'>AI STRATEGY ENGINE</span>
-</div>;
-
-const Dashboard = observer(({ section = 'Dashboard', handleTabChange, onNavigate }: { section?: Section; handleTabChange: (tab: number) => void; onNavigate?: (module: string) => void }) => {
+const Dashboard = observer(({ section = 'Dashboard', handleTabChange, onNavigate, onLoadFreeBot }: {
+    section?: Section;
+    handleTabChange: (tab: number) => void;
+    onNavigate?: (module: string) => void;
+    onLoadFreeBot: (bot: FreeBot, signal: AbortSignal) => Promise<void>;
+}) => {
     const { dashboard } = useStore();
     const { setActiveTab } = dashboard;
     const [balance, setBalance] = useState('100');
@@ -28,11 +28,8 @@ const Dashboard = observer(({ section = 'Dashboard', handleTabChange, onNavigate
         else setActiveTab(DBOT_TABS.BOT_BUILDER);
     };
     return <div className='luxen-dashboard'>
-        {section === 'Free Bots' && <section className='luxen-marketplace'>
-            <div className='luxen-section-heading'><div><span className='luxen-eyebrow'>BOT MARKETPLACE</span><h1>Free Bots</h1><p>The free bot catalogue has been cleared.</p></div><span className='luxen-open-count'>0 BOTS</span></div>
-            <div className='luxen-empty-state luxen-free-bots-empty'><span>⬢</span><h2>No free bots available</h2><p>There are currently no bots listed in the Free Bots section.</p></div>
-        </section>}
-        {section === 'Dashboard' && <section className='luxen-module-page'><span className='luxen-eyebrow'>ACCOUNT OVERVIEW</span><h1>Dashboard</h1><p className='luxen-module-lead'>Your Deriv trading workspace at a glance.</p><div className='luxen-stat-grid'><div className='luxen-stat-card'><small>CONNECTION</small><strong>Deriv API</strong><span>Existing Deriv connection and account tools</span></div><div className='luxen-stat-card'><small>BOT WORKSPACE</small><strong>Ready</strong><span>Build, import or open a saved strategy below</span></div><div className='luxen-stat-card'><small>FREE BOT LIBRARY</small><strong>0</strong><span>No free strategy templates listed</span></div></div><button className='luxen-primary-action' onClick={builder}>Open Bot Builder →</button><div className='luxen-deriv-dashboard'><DerivDashboardFeatures handleTabChange={handleTabChange} /></div></section>}
+        {section === 'Free Bots' && <FreeBots onOpen={onLoadFreeBot} />}
+        {section === 'Dashboard' && <section className='luxen-module-page'><span className='luxen-eyebrow'>ACCOUNT OVERVIEW</span><h1>Dashboard</h1><p className='luxen-module-lead'>Your Deriv trading workspace at a glance.</p><div className='luxen-stat-grid'><div className='luxen-stat-card'><small>CONNECTION</small><strong>Deriv API</strong><span>Existing Deriv connection and account tools</span></div><div className='luxen-stat-card'><small>BOT WORKSPACE</small><strong>Ready</strong><span>Build, import or open a saved strategy below</span></div><div className='luxen-stat-card'><small>FREE BOT LIBRARY</small><strong>{FREE_BOTS.length}</strong><span>Strategy templates available in Free Bots</span></div></div><button className='luxen-primary-action' onClick={builder}>Open Bot Builder →</button><div className='luxen-deriv-dashboard'><DerivDashboardFeatures handleTabChange={handleTabChange} /></div></section>}
         {section === 'Premium Bots' && <section className='luxen-module-page'><span className='luxen-eyebrow'>MEMBERS AREA</span><h1>Premium Bots</h1><p className='luxen-module-lead'>Premium strategies will appear here when your membership and licensing service is connected.</p><div className='luxen-empty-state'><span>♛</span><h2>Premium strategy library</h2><p>No premium bots have been connected yet.</p></div></section>}
         {section === 'D-Circles' && <DCircles />}
         {(section === 'Luxen Market Scanner' || section === 'Speed Lab') && <LuxenMarketScanner />}
