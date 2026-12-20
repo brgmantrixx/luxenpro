@@ -12,7 +12,7 @@ import Tabs from '@/components/shared_ui/tabs/tabs';
 import TradeTypeConfirmationModal from '@/components/trade-type-confirmation-modal';
 import TradingViewModal from '@/components/trading-view-chart/trading-view-modal';
 import { DBOT_TABS, TAB_IDS } from '@/constants/bot-contents';
-import { api_base, updateWorkspaceName } from '@/external/bot-skeleton';
+import { api_base, load, save_types, updateWorkspaceName } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { isDbotRTL } from '@/external/bot-skeleton/utils/workspace';
 import { useApiBase } from '@/hooks/useApiBase';
@@ -41,11 +41,15 @@ import { useDevice } from '@deriv-com/ui';
 import RunPanel from '../../components/run-panel';
 import ChartModal from '../chart/chart-modal';
 import Dashboard from '../dashboard';
+import type { FreeBot } from '../dashboard/free-bots';
+import { DEFAULT_SCANNER_SETTINGS } from '../dashboard/market-scanner-analysis';
 import RunStrategy from '../dashboard/run-strategy';
 import './main.scss';
 
 const ChartWrapper = lazy(() => import('../chart/chart-wrapper'));
 const Tutorial = lazy(() => import('../tutorials'));
+const FREE_BOTS_HASH = '#free_bots';
+const MARKET_SCANNER_HASH = '#market_scanner';
 
 const AppWrapper = observer(() => {
     const { connectionStatus } = useApiBase();
@@ -84,8 +88,10 @@ const AppWrapper = observer(() => {
     const navigate = useNavigate();
     const [left_tab_shadow, setLeftTabShadow] = useState<boolean>(false);
     const [right_tab_shadow, setRightTabShadow] = useState<boolean>(false);
-    const [activeLuxenModule, setActiveLuxenModule] = useState('Dashboard');
-    const [pendingFreeBot, setPendingFreeBot] = useState<string | null>(null);
+    const [activeLuxenModule, setActiveLuxenModule] = useState(
+        () => location.hash === MARKET_SCANNER_HASH ? 'Luxen Market Scanner' : location.hash === FREE_BOTS_HASH ? 'Free Bots' : 'Dashboard'
+    );
+    const [scannerSettings, setScannerSettings] = useState(DEFAULT_SCANNER_SETTINGS);
 
     // Trade type modal state
     const [tradeTypeModalState, setTradeTypeModalState] = useState(getModalState());
@@ -126,51 +132,12 @@ const AppWrapper = observer(() => {
     const is_preview_mode = window.location.pathname.includes('/preview');
     let tab_value: number | string = active_tab;
     const GetHashedValue = (tab: number) => {
+        if (location.hash === FREE_BOTS_HASH || location.hash === MARKET_SCANNER_HASH) return DASHBOARD;
         tab_value = location.hash?.split('#')[1];
         if (!tab_value) return is_preview_mode ? BOT_BUILDER : tab;
         return Number(hash.indexOf(String(tab_value)));
     };
     const active_hash_tab = GetHashedValue(active_tab);
-
-    // Load a public Free Bot template into the existing Deriv Blockly workspace.
-    React.useEffect(() => {
-        if (active_tab !== BOT_BUILDER || !pendingFreeBot) return;
-        let cancelled = false;
-        let attempts = 0;
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const loadTemplate = async () => {
-            const workspace = window.Blockly?.derivWorkspace;
-            if (!workspace || blockly_store.is_loading) {
-                if (attempts++ < 40 && !cancelled) timer = setTimeout(loadTemplate, 250);
-                else if (!cancelled) {
-                    console.error('Free Bot could not load: Blockly workspace is not ready.');
-                    setPendingFreeBot(null);
-                }
-                return;
-            }
-            const file = pendingFreeBot;
-            setPendingFreeBot(null);
-            try {
-                const response = await fetch(`/bots/free/${encodeURIComponent(file)}`, { cache: 'no-cache' });
-                if (!response.ok) throw new Error(`Template request failed (${response.status})`);
-                const encoded = (await response.text()).trim();
-                const binary = atob(encoded);
-                const compressed = Uint8Array.from(binary, character => character.charCodeAt(0));
-                const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
-                const xmlText = await new Response(stream).text();
-                const xml = window.Blockly.Xml.textToDom(xmlText);
-                if (cancelled) return;
-                workspace.clear();
-                window.Blockly.Xml.domToWorkspace(xml, workspace);
-                workspace.scrollCenter?.();
-            } catch (error) {
-                console.error('Unable to load Free Bot template:', error);
-                window.alert('This Free Bot could not be loaded. Please refresh and try again.');
-            }
-        };
-        loadTemplate();
-        return () => { cancelled = true; if (timer) clearTimeout(timer); };
-    }, [active_tab, pendingFreeBot, blockly_store.is_loading]);
 
     // Set up modal state change listener
     React.useEffect(() => {
@@ -325,9 +292,12 @@ const AppWrapper = observer(() => {
             if (!isDesktop) handleTabChange(Number(active_hash_tab));
             init_render.current = false;
         } else {
-            // Preserve URL parameters when navigating
-            const currentSearch = window.location.search;
-            navigate(`${currentSearch}#${hash[active_tab] || hash[0]}`);
+            const nextHash = active_tab === DASHBOARD && activeLuxenModule === 'Free Bots'
+                ? FREE_BOTS_HASH
+                : active_tab === DASHBOARD && activeLuxenModule === 'Luxen Market Scanner'
+                    ? MARKET_SCANNER_HASH
+                    : `#${hash[active_tab] || hash[0]}`;
+            if (location.hash !== nextHash) navigate(`${location.search}${nextHash}`);
         }
         if (active_tour !== '') {
             setActiveTour('');
@@ -347,7 +317,7 @@ const AppWrapper = observer(() => {
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active_tab]);
+    }, [active_tab, activeLuxenModule]);
 
     React.useEffect(() => {
         const trashcan_init_id = setTimeout(() => {
@@ -409,6 +379,45 @@ const AppWrapper = observer(() => {
         }
     };
 
+    const handleLoadFreeBot = async (bot: FreeBot, signal: AbortSignal) => {
+        const checkWorkspace = () => {
+            if (run_panel.is_stop_button_visible) {
+                throw new Error('Stop the active bot and wait for any open contract to finish before opening a template.');
+            }
+            const workspace = window.Blockly?.derivWorkspace;
+            if (!workspace || blockly_store.is_loading) {
+                throw new Error('Bot Builder is not ready yet. Please try again in a moment.');
+            }
+            return workspace;
+        };
+
+        checkWorkspace();
+        let xml: string;
+        try {
+            const response = await fetch(`${window.__webpack_public_path__ || '/'}bots/free/${bot.file}`, { signal });
+            if (!response.ok) throw new Error();
+            xml = await response.text();
+        } catch {
+            if (signal.aborted) return;
+            throw new Error(`Could not download ${bot.name}. Please try again.`);
+        }
+
+        if (signal.aborted) return;
+        const workspace = checkWorkspace();
+        const result = await load({
+            block_string: xml,
+            drop_event: {},
+            file_name: bot.name,
+            from: save_types.UNSAVED,
+            workspace,
+            showIncompatibleStrategyDialog: false,
+            show_snackbar: false,
+        });
+        if (result?.error) throw new Error(`Could not import ${bot.name} into Bot Builder. Please try again.`);
+        workspace.strategy_to_load = xml;
+        if (!signal.aborted) handleLuxenNavigation('Bot Builder');
+    };
+
     // [AI]
     const handleLoginGeneration = async () => {
         const oauthUrl = await generateOAuthURL();
@@ -456,7 +465,14 @@ const AppWrapper = observer(() => {
                                 }
                                 id='id-dbot-dashboard'
                             >
-                                <Dashboard handleTabChange={handleTabChange} section={activeLuxenModule} onNavigate={handleLuxenNavigation} onLoadFreeBot={(file: string) => { setPendingFreeBot(file); setActiveLuxenModule('Bot Builder'); setActiveTab(BOT_BUILDER); }} />
+                                <Dashboard
+                                    handleTabChange={handleTabChange}
+                                    section={activeLuxenModule}
+                                    onNavigate={handleLuxenNavigation}
+                                    onLoadFreeBot={handleLoadFreeBot}
+                                    scannerSettings={scannerSettings}
+                                    onScannerSettingsChange={setScannerSettings}
+                                />
                             </div>
                             <div
                                 label={
