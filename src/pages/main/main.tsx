@@ -42,12 +42,14 @@ import RunPanel from '../../components/run-panel';
 import ChartModal from '../chart/chart-modal';
 import Dashboard from '../dashboard';
 import type { FreeBot } from '../dashboard/free-bots';
+import { DEFAULT_SCANNER_SETTINGS } from '../dashboard/market-scanner-analysis';
 import RunStrategy from '../dashboard/run-strategy';
 import './main.scss';
 
 const ChartWrapper = lazy(() => import('../chart/chart-wrapper'));
 const Tutorial = lazy(() => import('../tutorials'));
 const FREE_BOTS_HASH = '#free_bots';
+const MARKET_SCANNER_HASH = '#market_scanner';
 
 const AppWrapper = observer(() => {
     const { connectionStatus } = useApiBase();
@@ -87,8 +89,9 @@ const AppWrapper = observer(() => {
     const [left_tab_shadow, setLeftTabShadow] = useState<boolean>(false);
     const [right_tab_shadow, setRightTabShadow] = useState<boolean>(false);
     const [activeLuxenModule, setActiveLuxenModule] = useState(
-        () => (location.hash === FREE_BOTS_HASH ? 'Free Bots' : 'Dashboard')
+        () => location.hash === MARKET_SCANNER_HASH ? 'Luxen Market Scanner' : location.hash === FREE_BOTS_HASH ? 'Free Bots' : 'Dashboard'
     );
+    const [scannerSettings, setScannerSettings] = useState(DEFAULT_SCANNER_SETTINGS);
 
     // Trade type modal state
     const [tradeTypeModalState, setTradeTypeModalState] = useState(getModalState());
@@ -129,7 +132,7 @@ const AppWrapper = observer(() => {
     const is_preview_mode = window.location.pathname.includes('/preview');
     let tab_value: number | string = active_tab;
     const GetHashedValue = (tab: number) => {
-        if (location.hash === FREE_BOTS_HASH) return DASHBOARD;
+        if (location.hash === FREE_BOTS_HASH || location.hash === MARKET_SCANNER_HASH) return DASHBOARD;
         tab_value = location.hash?.split('#')[1];
         if (!tab_value) return is_preview_mode ? BOT_BUILDER : tab;
         return Number(hash.indexOf(String(tab_value)));
@@ -291,7 +294,9 @@ const AppWrapper = observer(() => {
         } else {
             const nextHash = active_tab === DASHBOARD && activeLuxenModule === 'Free Bots'
                 ? FREE_BOTS_HASH
-                : `#${hash[active_tab] || hash[0]}`;
+                : active_tab === DASHBOARD && activeLuxenModule === 'Luxen Market Scanner'
+                    ? MARKET_SCANNER_HASH
+                    : `#${hash[active_tab] || hash[0]}`;
             if (location.hash !== nextHash) navigate(`${location.search}${nextHash}`);
         }
         if (active_tour !== '') {
@@ -465,6 +470,8 @@ const AppWrapper = observer(() => {
                                     section={activeLuxenModule}
                                     onNavigate={handleLuxenNavigation}
                                     onLoadFreeBot={handleLoadFreeBot}
+                                    scannerSettings={scannerSettings}
+                                    onScannerSettingsChange={setScannerSettings}
                                 />
                             </div>
                             <div
